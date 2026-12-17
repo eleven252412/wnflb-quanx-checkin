@@ -71,7 +71,14 @@ event-interaction <本脚本的远程地址>, tag=品质协会
     }
     let r; try { r = await $task.fetch(req); } catch (_) { stop('网络请求失败，请检查论坛连接'); }
     const s = r.body || '', n = Number(r.statusCode);
-    if (header(r.headers,'cf-mitigated')==='challenge' || /Just a moment|cf-chl-|challenge-platform\/.+orchestrate/i.test(s)) stop('需要 Cloudflare 验证，'+manual);
+    const stage = post ? '登录' : '论坛';
+    if (String(header(r.headers,'cf-mitigated')).toLowerCase()==='challenge')
+      stop(stage+' HTTP '+n+' | 响应头确认 Cloudflare 验证，请在 Safari 完成验证');
+    const title = /<title[^>]*>\s*(?:Just a moment|请稍候|请稍等)/i.test(s);
+    const marker = /cf-chl-|challenge-platform\/.+orchestrate|_cf_chl_opt/i.test(s);
+    if (title && marker) stop(stage+' HTTP '+n+' | 疑似 Cloudflare 验证页，请在 Safari 核对');
+    if ((title || marker) && !mine(s) && !/lsform|ls_username/.test(s))
+      stop(stage+' HTTP '+n+' | 未确认登录，已保留缓存');
     if (n===429) stop('请求过于频繁，请稍后再试');
     if (!(n>=200 && n<300) && !(post && (n===302 || n===303))) stop('HTTP '+n+'，'+manual);
     merge(r.headers); return s;
