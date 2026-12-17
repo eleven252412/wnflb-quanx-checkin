@@ -1,5 +1,5 @@
 /* 品质协会 | Quantumult X 远程版，登录即签到
-启用合集重写、信任 MitM 后用 Safari 登录并访问 https://www.pinzhi.org/forum.php
+启用合集重写、信任 MitM 后用 Safari 登录后打开手机个人中心或论坛首页
 收到提示后手动运行任务。只向本站发送会话，不读取登录表单。切换账号前清除本脚本缓存。
 可选：在本机 $prefs 的 pinzhi.account 中保存含 username、password 的 JSON 对象用于过期时登录一次；不要把凭据放在 URL 或公开配置中。
 [task_local]
@@ -8,8 +8,8 @@ event-interaction <本脚本的远程地址>, tag=品质协会
 (function () {
   'use strict';
   const cfg = {};
-  const root = 'https://www.pinzhi.org/', forum = root + 'forum.php?mobile=no';
-  const login = root + 'member.php?mod=logging&action=login&loginsubmit=yes&infloat=yes&lssubmit=yes&inajax=1';
+  let root = 'https://www.pinzhi.org/';
+  const loginPath = 'member.php?mod=logging&action=login&loginsubmit=yes&infloat=yes&lssubmit=yes&inajax=1';
   const key = 'pinzhi.session.v1', manual = '请用 Safari 登录后打开论坛首页';
   const rewrite = typeof $request !== 'undefined' && !!$request;
   const tell = msg => $notify('品质协会', '', msg);
@@ -45,25 +45,26 @@ event-interaction <本脚本的远程地址>, tag=品质协会
   let ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1';
   function save() {
     if (!Object.keys(jar).some(k => /_auth$/i.test(k)) || !ua) return false;
-    const value = JSON.stringify({cookie:cookies(),ua:ua});
+    const value = JSON.stringify({cookie:cookies(),ua:ua,root:root});
     $prefs.setValueForKey(value,key); return $prefs.valueForKey(key) === value;
   }
   const pending = 'pinzhi.pending.v2';
   function capture() {
-    if (!/^https:\/\/www\.pinzhi\.org\/(?:forum\.php|index\.php|home\.php)?(?:\?.*)?$/i.test($request.url)) return;
+    if (!/^https:\/\/(?:www\.)?pinzhi\.org\/(?:forum\.php|index\.php|home\.php)?(?:\?.*)?$/i.test($request.url)) return;
+    if (/^https:\/\/pinzhi\.org\//i.test($request.url)) root='https://pinzhi.org/';
     ua = header($request.headers,'user-agent');
     load(header($request.headers,'cookie'));
     if (!Object.keys(jar).some(k => /_auth$/i.test(k))) return tell('重写已触发，未携带登录 Cookie，请登录后打开论坛首页');
     if (!ua) return tell('重写已触发，缺少浏览器 UA');
-    const data = JSON.stringify({cookie:cookies(),ua:ua});
-    if ([pending,key].some(k => $prefs.valueForKey(k)===data)) return;
+    const data = JSON.stringify({cookie:cookies(),ua:ua,root:root});
+    if ([pending,key].some(k => $prefs.valueForKey(k)===data)) return tell('登录 Cookie 已缓存，请运行任务核验');
     $prefs.setValueForKey(data,pending);
     tell($prefs.valueForKey(pending)===data ? '已读取登录 Cookie，请运行任务核验' : '❌ 圈 X 暂存失败');
   }
   async function request(post) {
     const headers = {'User-Agent':ua, Referer:root, 'Cache-Control':'no-cache'};
     if (cookies()) headers.Cookie = cookies();
-    const req = {url:post ? login : forum,method:post?'POST':'GET',headers:headers,opts:{redirection:false,hints:false}};
+    const req = {url:root + (post ? loginPath : 'forum.php?mobile=no'),method:post?'POST':'GET',headers:headers,opts:{redirection:false,hints:false}};
     if (post) {
       headers['Content-Type']='application/x-www-form-urlencoded'; headers.Origin=root.slice(0,-1);
       req.body='username='+encodeURIComponent(cfg.username)+'&password='+encodeURIComponent(cfg.password)+'&quickforward=yes&handlekey=ls';
@@ -80,7 +81,7 @@ event-interaction <本脚本的远程地址>, tag=品质协会
     cfg.username = account.username; cfg.password = account.password;
     const candidate = $prefs.valueForKey(pending);
     let old; try { old=JSON.parse(candidate || $prefs.valueForKey(key)||'null'); } catch (_) {}
-    if (old && old.cookie && old.ua) { ua=old.ua; load(old.cookie); }
+    if (old && old.cookie && old.ua) { if (old.root==='https://pinzhi.org/') root=old.root; ua=old.ua; load(old.cookie); }
     if (!cookies() && !(cfg.username && cfg.password)) stop('未获取会话，请检查聚合重写与 MitM，'+manual);
     let page = await request(false);
     if (candidate && !mine(page)) { $prefs.removeValueForKey(pending); stop('已读取 Cookie，但未核实账号；原缓存未改动'); }
